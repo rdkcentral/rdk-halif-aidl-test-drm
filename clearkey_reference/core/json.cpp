@@ -1,8 +1,26 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include "json.h"
 
 #include <cstdint>
-#include <cstdlib>
+#include <locale>
+#include <sstream>
 
 namespace rdk::clearkey {
 
@@ -96,14 +114,50 @@ private:
         return parseNumber(value);
     }
 
+    bool isDigit(size_t pos) const {
+        return pos < mText.size() && mText[pos] >= '0' && mText[pos] <= '9';
+    }
+
+    size_t skipDigits(size_t pos) const {
+        while (isDigit(pos)) {
+            ++pos;
+        }
+        return pos;
+    }
+
+    // Strict RFC 8259 grammar: -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?
     bool parseNumber(JsonValue* value) {
-        const char* begin = mText.c_str() + mPos;
-        char* end = nullptr;
-        const double parsed = std::strtod(begin, &end);
-        if (end == begin) {
+        size_t end = mPos;
+        if (end < mText.size() && mText[end] == '-') {
+            ++end;
+        }
+        if (!isDigit(end)) {
             return false;
         }
-        mPos += static_cast<size_t>(end - begin);
+        end = mText[end] == '0' ? end + 1 : skipDigits(end);
+        if (end < mText.size() && mText[end] == '.') {
+            if (!isDigit(++end)) {
+                return false;
+            }
+            end = skipDigits(end);
+        }
+        if (end < mText.size() && (mText[end] == 'e' || mText[end] == 'E')) {
+            ++end;
+            if (end < mText.size() && (mText[end] == '+' || mText[end] == '-')) {
+                ++end;
+            }
+            if (!isDigit(end)) {
+                return false;
+            }
+            end = skipDigits(end);
+        }
+        std::istringstream stream(mText.substr(mPos, end - mPos));
+        stream.imbue(std::locale::classic());
+        double parsed = 0;
+        if (!(stream >> parsed)) {
+            return false;
+        }
+        mPos = end;
         value->type = JsonValue::Type::Number;
         value->number = parsed;
         return true;

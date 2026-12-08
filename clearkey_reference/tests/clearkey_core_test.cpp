@@ -1,4 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 // Host-side checks of the transport independent ClearKey core. Vectors were
 // generated with the OpenSSL command line tool, not with the code under test.
 #include <cstdio>
@@ -79,6 +96,12 @@ void testJson() {
     CHECK(!parseJson("{\"a\":", &v));
     CHECK(!parseJson("{\"a\":1} trailing", &v));
     CHECK(!parseJson(std::string(40, '['), &v));
+    // Only RFC 8259 number syntax is accepted.
+    CHECK(parseJson("{\"x\":-0.5e+2}", &v) && v.find("x")->number == -50);
+    for (const char* bad : {"{\"x\":NaN}", "{\"x\":inf}", "{\"x\":+1}", "{\"x\":0x10}",
+                 "{\"x\":01}", "{\"x\":1.}", "{\"x\":.5}", "{\"x\":1e}"}) {
+        CHECK(!parseJson(bad, &v));
+    }
 }
 
 Bytes psshBox(const std::array<uint8_t, 16>& systemId, const std::vector<Bytes>& kids) {
@@ -132,6 +155,18 @@ void testLicense() {
     bool isPersistent = false;
     CHECK(parseLicenseResponse(Bytes(persistent.begin(), persistent.end()), &keys, &isPersistent) == Err::Ok);
     CHECK(isPersistent && keys.size() == 1);
+
+    const auto release = [](const std::string& text, const std::vector<Bytes>& ids) {
+        return parseLicenseReleaseResponse(Bytes(text.begin(), text.end()), ids);
+    };
+    CHECK(release("{\"kids\":[],\"type\":\"license-release\"}", {kKey}) == Err::Ok);
+    CHECK(release("{\"kids\":[\"AAECAwQFBgcICQoLDA0ODw\"]}", {kKey}) == Err::Ok);
+    CHECK(release("garbage", {kKey}) == Err::LicenseParse);
+    CHECK(release("[]", {kKey}) == Err::LicenseParse);
+    CHECK(release("{\"type\":\"license-release\"}", {kKey}) == Err::LicenseParse);
+    CHECK(release("{\"kids\":[],\"type\":1}", {kKey}) == Err::LicenseParse);
+    CHECK(release("{\"kids\":[\"AAEC\"]}", {kKey}) == Err::LicenseParse);
+    CHECK(release("{\"kids\":[\"8PHy8/T19vf4+fr7/P3+/w\"]}", {kKey}) == Err::LicenseParse);
 }
 
 void testDecryptSample() {
@@ -158,6 +193,13 @@ void testDecryptSample() {
 
     CHECK(decrypt(params(CipherMode::Unencrypted, {{3, 4}}), hex("01020304050607"), &err) ==
             hex("01020304050607") && err == Err::Ok);
+
+    // Pattern runs larger than the sample (2^28 blocks wraps to 0 in 32-bit size_t)
+    // must decrypt the whole region rather than loop forever.
+    Bytes fullCtr;
+    CHECK(aesCrypt(true, "AES/CTR/NoPadding", kKey, kIv, kPlain, &fullCtr) == Err::Ok);
+    CHECK(decrypt(params(CipherMode::AesCtr, {{0, 70}}, 1u << 28, 1u << 28), fullCtr, &err) ==
+            kPlain && err == Err::Ok);
 
     // In-place decryption, as used when source and destination share a buffer.
     Bytes inPlace = hex("030a11181f262d343b422ff790b6513e423216d95191aeb2061f0b4110ced5dce3eaf14f"

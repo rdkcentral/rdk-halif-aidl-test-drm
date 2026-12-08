@@ -29,15 +29,15 @@ Android unless noted as an RDK adaptation.
 | Unsupported UUID | `createDrmPlugin`/`createCryptoPlugin` fail with `ERROR_DRM_CANNOT_HANDLE`, output plugin null |
 | Security level | Every `openSession` level resolves to `SW_SECURE_CRYPTO` |
 | Init data | `video/mp4`, `audio/mp4`, `cenc`: `pssh` boxes (v1 key IDs, or v0 JSON `{"kids":[...]}`); `video/webm`, `audio/webm`, `webm`: one raw 16 byte KID. Empty is `BAD_VALUE`, malformed is `ERROR_DRM_INIT_DATA`, other MIME is `ERROR_DRM_CANNOT_HANDLE` |
-| Key request | `STREAMING` returns `{"kids":["..."],"type":"temporary"}`; `OFFLINE` returns type `persistent-license`; `RELEASE` (scope = key set ID, empty init data) returns `persistent-release-message` |
-| Key response | W3C JWK set of 16 byte `oct` keys. Malformed is `ERROR_DRM_LICENSE_PARSE`; a `persistent-license` response returns a key set ID (kept in memory, lost on service restart) and a response to `RELEASE` removes it; other types are `ERROR_DRM_CANNOT_HANDLE`. Fires deterministic vendor-event, expiration, and key-change callbacks to the listener |
+| Key request | `STREAMING` returns `{"kids":["..."],"type":"temporary"}`; `OFFLINE` returns type `persistent-license`; `RELEASE` (scope = key set ID, empty init data) returns `persistent-release-message`. Other `KeyType` values are `BAD_VALUE` |
+| Key response | W3C JWK set of 16 byte `oct` keys. Malformed is `ERROR_DRM_LICENSE_PARSE`; a `persistent-license` response returns a key set ID (kept in memory, lost on service restart) and a response to `RELEASE` removes it only if it is a JSON object whose `kids` array lists key IDs from that key set (otherwise `ERROR_DRM_LICENSE_PARSE`, and the key set is kept); other types are `ERROR_DRM_CANNOT_HANDLE`. Fires deterministic vendor-event, expiration, and key-change callbacks to the listener |
 | `ICryptoPlugin.decrypt` | `UNENCRYPTED`, `AES_CTR` (counter continues across subsamples, optional `cens` pattern), `AES_CBC` (IV restarts per subsample, optional `cbcs` pattern, trailing partial block clear). `AES_CBC_CTS` and `secure=true` are `ERROR_DRM_CANNOT_HANDLE` |
 | Decrypt errors | Unbound/closed session `ERROR_DRM_SESSION_NOT_OPENED`; missing key or after `removeKeys` `ERROR_DRM_NO_LICENSE`; no subsamples `ERROR_DRM_ZERO_SUBSAMPLES`; output too small `ERROR_DRM_FRAME_TOO_LARGE` |
 | Buffers | Source/destination `AVBuffer` handles are mapped with `IAVBufferHelper`; the same handle for both decrypts in place. The caller still owns and frees both buffers |
 | Legacy crypto (RDK adaptation) | `IDrmPlugin.encrypt/decrypt` use the session key selected by `keyId`: `AES/CTR/NoPadding` (default) or `AES/CBC/NoPadding` via `setCipherAlgorithm`; `sign/verify` use `HmacSHA256`. `signRSA` is `ERROR_DRM_CANNOT_HANDLE`. Android's ClearKey does not implement these generic crypto calls |
 | Properties | `vendor`, `version`, `description`, `algorithms`; test-only `rdkVtsError` accepts one-shot `resourceContention`, `invalidState`, and `notProvisioned` values for `getKeyRequest`; unknown is `ERROR_DRM_CANNOT_HANDLE`; empty name is `BAD_VALUE` |
 | Provisioning | Not required: `getProvisionRequest` is `ERROR_DRM_CANNOT_HANDLE` |
-| Sessions | Process-wide table shared by every plugin instance, maximum 16 (`ERROR_DRM_RESOURCE_BUSY` beyond that) |
+| Sessions | Process-wide table shared by every plugin instance, maximum 16 (`ERROR_DRM_RESOURCE_BUSY` beyond that). Sessions a client leaves open are closed when the `IDrmPlugin` that opened them is destroyed |
 
 `BAD_VALUE` is reported as `EX_SERVICE_SPECIFIC` with `android::BAD_VALUE`
 (-22), as required by DRM 0.2.0.0; every other error is an
@@ -297,7 +297,10 @@ The generator displays the original text, the ciphertext in hex, and the
 text recovered by an OpenSSL AES-128-CTR round trip. The key and IV are random,
 so the ciphertext changes on each run. `plain.bin` contains exactly the UTF-8
 text without an added newline; `cipher.bin` contains binary ciphertext.
-`--text` and `--size` cannot be combined.
+`--text` and `--size` cannot be combined. `--mime` (default `video/mp4`) selects
+the init-data format: a `pssh` box for `video/mp4`, `audio/mp4` and `cenc`, or the
+raw 16-byte KID for `video/webm`, `audio/webm` and `webm`. The chosen MIME is
+exported as both `DRM_L2_MIME_TYPE` and `DRM_L3_MIME_TYPE`.
 
 This demonstration uses OpenSSL, not the ClearKey service. Run
 `VTS_L2_DrmClearKey.decryptKnownSample_pos` to verify the service's legacy

@@ -1,4 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include "cipher.h"
 
 #include <openssl/crypto.h>
@@ -49,8 +66,11 @@ bool ctrRegion(EVP_CIPHER_CTX* ctx, const SampleParams& p, const uint8_t* in, ui
     if (p.encryptBlocks == 0 || p.skipBlocks == 0) {
         return update(ctx, in, out, size);
     }
-    const size_t encryptRun = static_cast<size_t>(p.encryptBlocks) * kBlockSize;
-    const size_t skipRun = static_cast<size_t>(p.skipBlocks) * kBlockSize;
+    // Compute in 64 bits and clamp, so large patterns cannot wrap to zero on 32-bit targets.
+    const size_t encryptRun = static_cast<size_t>(
+            std::min<uint64_t>(static_cast<uint64_t>(p.encryptBlocks) * kBlockSize, size));
+    const size_t skipRun = static_cast<size_t>(
+            std::min<uint64_t>(static_cast<uint64_t>(p.skipBlocks) * kBlockSize, size));
     while (size > 0) {
         const size_t crypt = std::min(size, encryptRun);
         if (!update(ctx, in, out, crypt)) {

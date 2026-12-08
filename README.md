@@ -224,37 +224,29 @@ archives, avoiding additional runtime libraries. Custom SDKs may override
 `DRM_CURL_DIR`/`DRM_CURL_LIBS`; a system-libcurl build must provide libcurl on
 the DUT. Subsequent URL/port/timeout changes require only restarting the tests.
 
-### Configuration parser regression tests
+### ClearKey reference regression tests
 
-With host UT-Core/UT-Control dependencies built, run from this component:
-
-```sh
-make -f tests/Makefile test UT_CORE_DIR=/path/to/ut-core
-```
-
-`UT_CONTROL_LIB_DIR` and `GTEST_INCLUDE_DIR` can override the existing dependency
-locations. These tests use the real UT-Core KVP parser without Binder services
-and check every input mapping, overrides, defaults, reloads, and invalid input.
-The same target also runs loopback HTTP client/server tests using Python 3's
-standard library; `CURL_DIR`/`CURL_LIBS` can select existing host curl dependencies.
-
-With the pinned DRM AIDL/Binder SDK and Google Test libraries available, also run:
+The only host-side tests in this component are those of the reference ClearKey
+service under [`clearkey_reference/tests/`](clearkey_reference/tests). From this
+component directory, run the Binder-free core tests (CMake and OpenSSL only):
 
 ```sh
-make -f tests/Makefile test-schemes UT_CORE_DIR=/path/to/ut-core
+./build_clearkey.sh --core-only
 ```
 
-This uses an in-process fake factory (no Binder device or vendor CDM) to check
-exact UUID selection, missing UUIDs, MIME/security ranges, query errors and null
-plugins. SDK/library paths are overridable in the test Makefile. These host
-checks do not validate Widevine/PlayReady implementations on a target.
+`./build_clearkey.sh Target=linux` also builds and runs `clearkey_binder_test`,
+which calls the factory and plugins in-process through the AIDL interfaces
+(no Binder driver or vendor CDM). These host checks do not validate
+Widevine/PlayReady implementations on a target; the DRM VTS configuration
+parser is exercised by running the VTS itself.
 
 ### Reference ClearKey service
 
 Platforms without a SoC DRM implementation can run the L1/L2/L3 cases against
-the software ClearKey service in [`reference_clearkey/`](reference_clearkey/README.md).
+the software ClearKey service in [`clearkey_reference/`](clearkey_reference/README.md).
 It implements `IDrmFactory`, `IDrmPlugin` and `ICryptoPlugin` following
-Android's ClearKey service, and `tools/make_clearkey_fixtures.py` generates
+Android's ClearKey service, and
+[`clearkey_reference/tools/make_clearkey_fixtures.py`](clearkey_reference/tools/make_clearkey_fixtures.py) generates
 matching disposable fixtures and the `DRM_L2_*`/`DRM_L3_*` environment. It is
 not a secure CDM and is not compiled into the unified VTS.
 
@@ -278,9 +270,9 @@ library (and `AVBUFFERHELPER_INCLUDE_DIR` if needed). Use
 `./build_clearkey.sh --help` for SDK paths and ARM cross-build options.
 `Target=arm` also needs target OpenSSL development files; if your SDK lacks
 them, build OpenSSL once by following
-[Building OpenSSL once without Yocto](reference_clearkey/README.md#building-openssl-once-without-yocto)
+[Building OpenSSL once without Yocto](clearkey_reference/README.md#building-openssl-once-without-yocto)
 and reuse it through `OPENSSL_INCLUDE_DIR` and `OPENSSL_CRYPTO_LIBRARY`.
-See the [ClearKey build instructions](reference_clearkey/README.md#build-and-test)
+See the [ClearKey build instructions](clearkey_reference/README.md#build-and-test)
 for details.
 
 The component uses the DRM headers and library generated from the unified

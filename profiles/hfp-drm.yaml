@@ -25,6 +25,20 @@
 drm:                  # Component object begins (matches directory name)
     interfaceVersion: current
 
+    # Expected IDrmFactory.getSupportedCryptoSchemes() result, required by the VTS
+    # (vts_drm_parse_hfp) and compared exactly in L1 getSupportedCryptoSchemes_pos.
+    # It must describe the factory the L1 tests use: the first factory instance
+    # resolved from the DRM test configuration. Adjust the UUIDs and MIME types to
+    # match that factory (this example assumes the Widevine factory).
+    SupportedCryptoSchemes:
+      uuids:
+        - "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" # Widevine
+      supportedContainerMimeTypes:
+        - video/mp4
+        - audio/mp4
+        - video/webm
+        - audio/webm
+
     serviceName: com.rdk.hal.drm.IDrmFactory # The service name prefix that each drm is registered with. e.g. com.rdk.hal.drm.IDrmFactory/<instanceName>. See instanceName below.
 
     maxSessions: 4 # This is the maximum total number of concurrent DRM sessions of all schemes that the platform must support. Adjust as needed based on expected use cases and platform capabilities.

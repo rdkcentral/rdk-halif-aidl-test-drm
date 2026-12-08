@@ -1,4 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include "ClearKeyDrmPlugin.h"
 
 #include <com/rdk/hal/drm/HdcpLevel.h>
@@ -53,16 +70,39 @@ std::string ClearKeyDrmPlugin::takeTestError() {
     return error;
 }
 
+ClearKeyDrmPlugin::~ClearKeyDrmPlugin() {
+    // Release sessions a client abandoned without closing them, so they do not
+    // exhaust the process-wide session table.
+    for (const Bytes& sessionId : mOwnedSessions) {
+        sessions().close(sessionId);
+    }
+}
+
 ::android::binder::Status ClearKeyDrmPlugin::openSession(SecurityLevel, Bytes* _aidl_return) {
     // ClearKey only has a software level, so every request resolves to it.
-    return toStatus(sessions().open(_aidl_return));
+    Bytes sessionId;
+    const Err err = sessions().open(&sessionId);
+    if (err != Err::Ok) {
+        return toStatus(err);
+    }
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mOwnedSessions.insert(sessionId);
+    }
+    *_aidl_return = std::move(sessionId);
+    return Status::ok();
 }
 
 ::android::binder::Status ClearKeyDrmPlugin::closeSession(const Bytes& sessionId) {
     if (sessionId.empty()) {
         return toStatus(Err::BadValue);
     }
-    return toStatus(sessions().close(sessionId));
+    const Err err = sessions().close(sessionId);
+    if (err == Err::Ok) {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mOwnedSessions.erase(sessionId);
+    }
+    return toStatus(err);
 }
 
 ::android::binder::Status ClearKeyDrmPlugin::getSecurityLevel(
@@ -81,6 +121,10 @@ std::string ClearKeyDrmPlugin::takeTestError() {
         const Bytes& initData, const std::string& mimeType, KeyType keyType,
         const std::vector<KeyValue>&, ::com::rdk::hal::drm::KeyRequest* _aidl_return) {
     if (scope.empty() || mimeType.size() == 0) {
+        return toStatus(Err::BadValue);
+    }
+    if (keyType != KeyType::STREAMING && keyType != KeyType::OFFLINE &&
+            keyType != KeyType::RELEASE) {
         return toStatus(Err::BadValue);
     }
     if (keyType != KeyType::RELEASE && !sessions().contains(scope)) {
@@ -137,6 +181,10 @@ std::string ClearKeyDrmPlugin::takeTestError() {
     if (!sessions().contains(scope) &&
             sessions().offlineKeyIds(scope, &releasedIds) == Err::Ok) {
         // The scope is a key set ID: this is the response to a RELEASE request.
+        const Err releaseErr = parseLicenseReleaseResponse(response, releasedIds);
+        if (releaseErr != Err::Ok) {
+            return toStatus(releaseErr);
+        }
         return toStatus(sessions().releaseOfflineKeys(scope));
     }
     if (!sessions().contains(scope)) {

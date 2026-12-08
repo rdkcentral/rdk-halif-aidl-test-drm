@@ -1255,8 +1255,7 @@ UT_ADD_TEST(VTS_L1_Drm, removeKeys_neg) {
  * | 06 | Request keys using an unsupported MIME | video/rdk-vts-unsupported | EX_SERVICE_SPECIFIC with BAD_VALUE or ERROR_DRM_CANNOT_HANDLE | AIDL does not disambiguate these mappings |
  * | 07 | Request keys using below/above-range enum values | KeyType -1 and RELEASE + 1 | EX_SERVICE_SPECIFIC with BAD_VALUE for each value | Expected API rejection |
  * | 08 | Close the session and request keys using its ID | Closed ID; remaining baseline inputs unchanged | Close succeeds; request returns EX_SERVICE_SPECIFIC with ERROR_DRM_SESSION_NOT_OPENED | Expected API rejection |
- * | 09 | For ClearKey, request offline keys | Valid session, init data, and MIME | EX_SERVICE_SPECIFIC with ERROR_DRM_CANNOT_HANDLE | No persistent license storage |
- * | 10 | For ClearKey, inject request errors | rdkVtsError=resourceContention, invalidState, notProvisioned | Each request returns its corresponding documented error | Optional test hook; skip these variations if unsupported |
+ * | 09 | For ClearKey, inject request errors | rdkVtsError=resourceContention, invalidState, notProvisioned | Each request returns its corresponding documented error | Optional test hook; skip these variations if unsupported |
  */
 UT_ADD_TEST(VTS_L1_Drm, getKeyRequest_neg) {
     CryptoSchemes schemes;
@@ -1291,9 +1290,6 @@ UT_ADD_TEST(VTS_L1_Drm, getKeyRequest_neg) {
                     mPlugin, mSession, mInitData, mMime, type, {}, request, android::BAD_VALUE);
         }
         if (vts_drm_active_profile()->scheme == "clearkey") {
-            DRM_PLUGIN_GET_KEY_REQUEST_FAILURE(
-                    mPlugin, mSession, mInitData, mMime, KeyType::OFFLINE, {}, request,
-                    DrmErrors::ERROR_DRM_CANNOT_HANDLE);
             struct ErrorInjection {
                 const char* value;
                 DrmErrors error;

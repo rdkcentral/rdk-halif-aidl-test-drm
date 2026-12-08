@@ -1,4 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 // In-process check of the Binder facing classes. The factory and plugins are
 // called through their AIDL interfaces without IPC, using a fake AVBuffer helper,
 // and assert the status codes the DRM VTS (L1/L2/L3) expects.
@@ -240,6 +257,11 @@ int main() {
             KeyType::OFFLINE, {}, &request).isOk());
     CHECK(std::string(request.request.begin(), request.request.end()).find(
             "persistent-license") != std::string::npos);
+    for (const auto type : {static_cast<KeyType>(-1),
+            static_cast<KeyType>(static_cast<int32_t>(KeyType::RELEASE) + 1)}) {
+        CHECK(isBadValue(drm->getKeyRequest(session, psshV1(uuid, kid), "video/mp4",
+                type, {}, &request)));
+    }
     com::rdk::hal::drm::ProvisionRequest provisionRequest;
     CHECK(isSpecific(drm->getProvisionRequest("X.509", "", &provisionRequest),
             DrmErrors::ERROR_DRM_CANNOT_HANDLE));
@@ -296,8 +318,13 @@ int main() {
     CHECK(request.requestType == com::rdk::hal::drm::KeyRequestType::RELEASE);
     CHECK(isBadValue(drm->getKeyRequest(offlineSet.keySetId, psshV1(uuid, kid), "video/mp4",
             KeyType::RELEASE, {}, &request)));
-    const std::string releaseResponse = "{\"kids\":[],\"type\":\"license-release\"}";
     com::rdk::hal::drm::KeySetId releaseSet;
+    // A malformed release acknowledgement is rejected and keeps the key set.
+    CHECK(isSpecific(drm->provideKeyResponse(offlineSet.keySetId,
+            Bytes(bad.begin(), bad.end()), &releaseSet), DrmErrors::ERROR_DRM_LICENSE_PARSE));
+    CHECK(drm->getKeyRequest(offlineSet.keySetId, {}, "video/mp4",
+            KeyType::RELEASE, {}, &request).isOk());
+    const std::string releaseResponse = "{\"kids\":[],\"type\":\"license-release\"}";
     CHECK(drm->provideKeyResponse(offlineSet.keySetId,
             Bytes(releaseResponse.begin(), releaseResponse.end()), &releaseSet).isOk());
     CHECK(isSpecific(drm->getKeyRequest(offlineSet.keySetId, {}, "video/mp4",
@@ -369,6 +396,26 @@ int main() {
     CHECK(isSpecific(drm->getKeyRequest(session, psshV1(uuid, kid), "video/mp4",
             KeyType::STREAMING, {}, &request), DrmErrors::ERROR_DRM_SESSION_NOT_OPENED));
 
+    // Sessions a client abandons are closed when its plugin is destroyed.
+    {
+        sp<IDrmPlugin> abandoned;
+        CHECK(factory->createDrmPlugin(uuid, "app", &abandoned).isOk() && abandoned != nullptr);
+        com::rdk::hal::drm::NumberOfSessions before;
+        CHECK(drm->getNumberOfSessions(&before).isOk());
+        for (int32_t i = 0; i < before.maxSessions - before.currentSessions; ++i) {
+            Bytes leaked;
+            CHECK(abandoned->openSession(SecurityLevel::DEFAULT, &leaked).isOk());
+        }
+        Bytes extra;
+        CHECK(isSpecific(drm->openSession(SecurityLevel::DEFAULT, &extra),
+                DrmErrors::ERROR_DRM_RESOURCE_BUSY));
+        abandoned.clear();
+        com::rdk::hal::drm::NumberOfSessions after;
+        CHECK(drm->getNumberOfSessions(&after).isOk() &&
+                after.currentSessions == before.currentSessions);
+        CHECK(drm->openSession(SecurityLevel::DEFAULT, &extra).isOk());
+        CHECK(drm->closeSession(extra).isOk());
+    }
     if (gFailures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", gFailures);
         return EXIT_FAILURE;
