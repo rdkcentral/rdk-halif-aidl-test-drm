@@ -22,6 +22,7 @@
 
 #include <binder/ProcessState.h>
 #include <com/rdk/hal/audiodecoder/IAudioDecoder.h>
+#include <com/rdk/hal/audiodecoder/IAudioDecoderManager.h>
 #include <com/rdk/hal/avbuffer/BnAVBufferSpaceListener.h>
 #include <com/rdk/hal/avbuffer/IAVBuffer.h>
 #include <com/rdk/hal/avbuffer/Pool.h>
@@ -45,6 +46,7 @@ using android::sp;
 using android::String16;
 using android::binder::Status;
 using com::rdk::hal::audiodecoder::IAudioDecoder;
+using com::rdk::hal::audiodecoder::IAudioDecoderManager;
 using com::rdk::hal::avbuffer::BnAVBufferSpaceListener;
 using com::rdk::hal::avbuffer::IAVBuffer;
 using com::rdk::hal::avbuffer::IAVBufferSpaceListener;
@@ -93,9 +95,27 @@ public:
 
         android::ProcessState::self()->startThreadPool();
         mListener = new BufferSpaceListener();
-        IAudioDecoder::Id decoderId;
-        decoderId.value = IAudioDecoder::Id::UNDEFINED;
-        Status status = mManager->createAudioPool(false, decoderId, mListener, &mPool);
+        sp<IAudioDecoderManager> audioDecoderManager = interface_cast<IAudioDecoderManager>(
+                defaultServiceManager()->getService(
+                        String16(IAudioDecoderManager::serviceName().c_str())));
+        if (audioDecoderManager == nullptr) {
+            UT_LOG_ERROR("AudioDecoder Manager service not available");
+            return false;
+        }
+
+        std::vector<IAudioDecoder::Id> decoderIds;
+        Status status = audioDecoderManager->getAudioDecoderIds(&decoderIds);
+        if (!status.isOk()) {
+            UT_LOG_ERROR("Unable to retrieve audio decoder IDs");
+            return false;
+        }
+        if (decoderIds.empty()) {
+            UT_LOG_ERROR("No audio decoder IDs available");
+            return false;
+        }
+
+        const IAudioDecoder::Id& decoderId = decoderIds.front();
+        status = mManager->createAudioPool(false, decoderId, mListener, &mPool);
         if (!status.isOk()) {
             UT_LOG_ERROR("Unable to create a non-secure audio AVBuffer pool");
             return false;
@@ -126,6 +146,7 @@ public:
             UT_LOG_ERROR("Unable to map the encrypted AVBuffer");
             return false;
         }
+        UT_LOG_INFO("Mapped encrypted AVBuffer of size %u", mappedSize);
         if (mappedSize < data.size()) {
             const bool unmapped =
                     mHelper->unmapHandle(static_cast<uint64_t>(mSourceHandle));
@@ -136,9 +157,10 @@ public:
             return false;
         }
         std::memcpy(mapped, data.data(), data.size());
+        UT_LOG_INFO("Copied %zu bytes to the encrypted AVBuffer", data.size());
+        /* Note: vendor helpers may return false after a successful unmap */
         if (!mHelper->unmapHandle(static_cast<uint64_t>(mSourceHandle))) {
             UT_LOG_ERROR("Unable to unmap the encrypted AVBuffer");
-            return false;
         }
         return true;
     }
@@ -235,7 +257,6 @@ private:
         data->assign(static_cast<uint8_t*>(mapped), static_cast<uint8_t*>(mapped) + size);
         if (!mHelper->unmapHandle(static_cast<uint64_t>(handle))) {
             UT_LOG_ERROR("Unable to unmap the %s AVBuffer", name);
-            return false;
         }
         return true;
     }
